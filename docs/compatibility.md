@@ -856,6 +856,28 @@ and `mux.version: 1` when multiplexing is enabled.
 
 ## Outbounds mihomo Does Not Have
 
+### Tsubasa (`type: tsubasa`)
+
+Concord connects to Tsubasa v2 servers with `-streams` enabled. It carries TCP on native Tsubasa streams and can
+carry UDP with the server's datagram-on-streams capability. The underlying transport is UDP on one path. The node
+uses `server`, `port`, `password`, `obfs` and `udp` and accepts `tsubasa://` share links without a browser look or
+relay chain. The link's `ip` is for an IP-packet tunnel and is unnecessary in stream mode.
+
+```yaml
+proxies:
+  - name: My Tsubasa exit
+    type: tsubasa
+    server: exit.example
+    port: 15300
+    password: your-server-password
+    obfs: true
+    udp: true
+```
+
+Set `obfs` to match whether the server uses its optional datagram envelope. UDP datagrams can carry up to 1232
+bytes per outbound send. Concord requires the peer to advertise streams and reports an error for a packet-only
+server. [Tsubasa wire protocol](https://github.com/AFK-in-RL/tsubasa/blob/main/PROTOCOL.md)
+
 ### NaiveProxy (`type: naive`)
 
 The options are sing-box's `naive` outbound under kebab-case keys: `username`, `password`, `quic`,

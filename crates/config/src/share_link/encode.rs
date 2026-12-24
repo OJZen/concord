@@ -107,8 +107,30 @@ pub fn encode_share_link(proxy: &Map) -> String {
         "anytls" => anytls(f),
         "naive" => naive(f),
         "mieru" => mieru(f),
+        "tsubasa" => tsubasa(f),
         _ => String::new(),
     }
+}
+
+fn tsubasa(f: Fields<'_>) -> String {
+    let password = f.str("password");
+    if password.is_empty() {
+        return String::new();
+    }
+    let mut query = Query::new();
+    if f.flag("obfs") {
+        set(&mut query, "obfs", "tls");
+    }
+    if !f.flag("udp") {
+        set(&mut query, "udp", "0");
+    }
+    share_url(
+        "tsubasa",
+        Some(user_text(&password, None)),
+        &host_port(f),
+        &query,
+        &f.str("name"),
+    )
 }
 
 fn ss(f: Fields<'_>) -> String {

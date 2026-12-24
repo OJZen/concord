@@ -533,6 +533,14 @@ pub struct MasqueOpts {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TsubasaOpts {
+    pub server: String,
+    pub port: u16,
+    pub password: String,
+    pub obfs: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WireGuardOpts {
     pub ip: String,
     pub ipv6: String,
@@ -668,6 +676,7 @@ pub enum ProxyKind {
     GostRelay(Box<GostRelayOpts>),
     Http(HttpProxyOpts),
     WireGuard(Box<WireGuardOpts>),
+    Tsubasa(TsubasaOpts),
     Masque(Box<MasqueOpts>),
     OpenVpn(Box<super::OpenVpnOpts>),
     Hysteria(Box<HysteriaOpts>),
@@ -698,6 +707,7 @@ impl ProxyKind {
             ProxyKind::GostRelay(_) => "gost-relay",
             ProxyKind::Http(_) => "http",
             ProxyKind::WireGuard(_) => "wireguard",
+            ProxyKind::Tsubasa(_) => "tsubasa",
             ProxyKind::Masque(_) => "masque",
             ProxyKind::OpenVpn(_) => "openvpn",
             ProxyKind::Hysteria(_) => "hysteria",
@@ -720,6 +730,7 @@ impl ProxyKind {
             | ProxyKind::WireGuard(_)
             | ProxyKind::EasyTier(_) => None,
             ProxyKind::Masque(o) => Some((&o.server, o.port)),
+            ProxyKind::Tsubasa(o) => Some((&o.server, o.port)),
             ProxyKind::OpenVpn(o) => Some((&o.server, o.port)),
 
             ProxyKind::Ss(o) => Some((&o.server, o.port)),

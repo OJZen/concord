@@ -2,6 +2,30 @@
 
 | Item | Value | Basis | Citation or derivation |
 |---|---|---|---|
+| `proxy::tsubasa::carrier::HANDSHAKE_TIMEOUT` | 5 s | A | The reference initiator's retry horizon in [Tsubasa §3.6](https://github.com/AFK-in-RL/tsubasa/blob/d16460b0a6b2b36cbf9171d4d6d96dad18a2c79a/PROTOCOL.md#36-loss). |
+| `proxy::tsubasa::carrier::INITIAL_RETRY` | 250 ms | A | The reference initiator's first retransmission delay in [Tsubasa §3.6](https://github.com/AFK-in-RL/tsubasa/blob/d16460b0a6b2b36cbf9171d4d6d96dad18a2c79a/PROTOCOL.md#36-loss). |
+| `proxy::tsubasa::kem::TIMEOUT` | 5 s | O | The exchange is a separate handshake flight, with the same deadline as the initial v2 exchange at `crates/proxy/src/tsubasa/carrier.rs:17`. |
+| `proxy::tsubasa::kem::RETRY` | 250 ms | O | The exchange reuses the initial v2 handshake delay and exponential schedule at `crates/proxy/src/tsubasa/carrier.rs:18,117-140`. |
+| `proxy::tsubasa::link::KEEPALIVE` | 20 s | B | Tsubasa `d16460b0` `relay/streams.go:43`, the reference period while streams are active. |
+| `proxy::tsubasa::link::PEER_IDLE` | 120 s | B | Tsubasa `d16460b0` `relay/relay.go:453-456`, the reference server's default session idle limit. |
+| `proxy::tsubasa::link::MAX_FLOWS` | 1024 | B | Analogue for one flow per token: Tsubasa `d16460b0` `internal/stream/conn.go:122-124`, limits a stream connection to 1024 open flows. |
+| `proxy::tsubasa::link::FLOW_QUEUE` | 64 | B | Analogue: Tsubasa `d16460b0` `internal/stream/conn.go:372` bounds the handoff to the accepting task at 64 items. |
+| `proxy::tsubasa::link::MAX_STREAM_PACKET` | 2048 | B | Tsubasa `d16460b0` `relay/streams.go:168`, the reference reserves 2048 bytes per outgoing wire packet. |
+| `proxy::tsubasa::secure::REPLAY_WORDS` | 128 | B | Tsubasa `d16460b0` `crypto/crypto.go:926-934`: the 128-word ring retains at least 8128 preceding packet counters under whole-word eviction. |
+| `proxy::tsubasa::stream::DEFAULT_STREAM_WINDOW` | 8 MiB | B | Tsubasa `d16460b0` `internal/stream/conn.go:175-177`, the initial peer credit before a window update. |
+| `proxy::tsubasa::stream::DEFAULT_CONN_WINDOW` | 32 MiB | B | Tsubasa `d16460b0` `internal/stream/conn.go:175-177`, the initial aggregate peer credit before a window update. |
+| `proxy::tsubasa::stream::RECEIVE_WINDOW` | 256 KiB | B | Analogue: Tsubasa `d16460b0` `internal/stream/conn.go:153` caps a resumed short burst at 256 KiB. With one flow per token, limit its receive credit and local handoff to that burst. |
+| `proxy::tsubasa::stream::CREDIT_STEP` | 32 KiB | B | Tsubasa `d16460b0` `internal/stream/conn.go:172`, publish credit after one eighth of the receive window. |
+| `proxy::tsubasa::stream::PAYLOAD` | 1100 | A | RFC 8200 §5 minimum MTU 1280 less IPv6 and UDP headers (48), Tsubasa `PROTOCOL.md` §§4–5, 7 encrypted datagram, stream and optional envelope overhead (52), and up to 73 bytes for numbered stream-frame and member headers (`d16460b0` `internal/stream/wire.go:22-45`, 10 bytes per variable integer), rounded down to a 100-byte boundary. |
+| `proxy::tsubasa::stream::KEEPALIVE` | 20 s | B | Tsubasa `d16460b0` `relay/streams.go:43`, the reference's stream keepalive. |
+| `proxy::tsubasa::stripe::STRIPE_SIZE` | 64 | B | Tsubasa `d16460b0` `internal/stream/stripe.go:88`, the reference's minimum target of 64 packets per stripe. |
+| `proxy::tsubasa::stripe::RECEIVED_SPAN` | 16384 | O | Cap reordering metadata at one send window (`crates/proxy/src/tsubasa/stripe.rs:18`) for each packet handoff slot (`crates/proxy/src/tsubasa/link.rs:25`). |
+| `proxy::tsubasa::stripe::SETTLE_DELAY` | 5 ms | B | Analogue: Tsubasa `d16460b0` `internal/stream/conn.go:119-120` sets the default maximum delay of an ACK to 5 ms. The single-path receiver uses the same interval before treating a gap as lost. |
+| `proxy::tsubasa::stripe::MAX_IN_FLIGHT` | 256 | B | Analogue: Tsubasa `d16460b0` `internal/stream/stripe.go:88-89` bounds a round trip's worth of source packets to 256; the fixed client window allows four 64-packet stripes. |
+| `proxy::tsubasa::stripe::REPAIR_INITIAL` | 250 ms | B | Analogue: Tsubasa `d16460b0` `relay/relay.go:2738` waits 250 ms for an initial flight without an RTT estimate. |
+| `proxy::tsubasa::stripe::REPAIR_MAX` | 4 s | O | The last whole doubling of the 250 ms initial interval within a five-second recovery flight (`crates/proxy/src/tsubasa/carrier.rs:17-18`). |
+| `proxy::tsubasa::udp::QUEUE` | 64 | B | Analogue: Tsubasa `d16460b0` `internal/stream/conn.go:372` uses a 64-item handoff queue. |
+| `proxy::tsubasa::udp::MAX_DATAGRAM` | 1232 | O | Bounds a single datagram-on-streams payload at the size promised by the Tsubasa node in `docs/compatibility.md:878`. The outbound can carry a 1200-byte QUIC Initial without implementing IP fragmentation. |
 | `proxy::server::ss::UDP_SESSION_IDLE` | 300 s | B | mihomo `v1.19.33` gives its Shadowsocks services `sing.UDPTimeout` = 5 min (`listener/sing/sing.go:32`, passed at `listener/sing_shadowsocks/server.go:58`) as their UDP session expiry; same value. |
 | `proxy::server::vmess::WINDOW` | 120 s | B | sing-vmess `v0.2.5` accepts timestamps within 120 s of its clock (`service.go:211`); same value. Each AuthID is kept until its timestamp is more than this behind the clock. |
 | `proxy::server::tuic::MAX_IDLE` | 15 s | B | mihomo's TUIC server `max-idle-time` 15000 ms when unset (`listener/tuic/server.go:90-92`). |

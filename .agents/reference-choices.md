@@ -22,6 +22,9 @@ commit. xtask's
 
 ## References
 
+- Tsubasa `d16460b0a6b2b36cbf9171d4d6d96dad18a2c79a`, the protocol owner and the interoperability peer for the
+  native Tsubasa outbound. `PROTOCOL.md` documents the outer tunnel. `internal/stream/` defines the reliable
+  streams used by the server and the Yamabiko client.
 - mihomo Alpha `3c0d10a5` with `easytier-go v0.0.0-20261111015056-2abb1676b475` (`go.mod:9`), the EasyTier outbound
   reference, and EasyTier `2abb1676`, the `easytier-core` revision Concord's EasyTier library links.
 - mihomo `v1.19.33` (`3f27ef39`), the bench's Go client. Its protocol libraries are the versions pinned in its

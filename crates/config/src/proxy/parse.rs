@@ -41,6 +41,7 @@ pub const T0_PROXY_TYPES: &[&str] = &[
 ];
 pub const T1_PROXY_TYPES: &[&str] = &[
     "wireguard",
+    "tsubasa",
     "masque",
     "openvpn",
     "hysteria",
@@ -238,6 +239,7 @@ fn parse_typed(
         "gost-relay" => ProxyKind::GostRelay(Box::new(gost_relay_opts(f)?)),
         "http" => ProxyKind::Http(parse_http(f)?),
         "wireguard" => ProxyKind::WireGuard(Box::new(parse_wireguard(f)?)),
+        "tsubasa" => ProxyKind::Tsubasa(parse_tsubasa(f)?),
         "masque" => ProxyKind::Masque(Box::new(masque::parse(f)?)),
         "openvpn" => ProxyKind::OpenVpn(Box::new(super::openvpn::parse(f)?)),
         "hysteria" => ProxyKind::Hysteria(Box::new(parse_hysteria(f, caps)?)),
@@ -271,6 +273,22 @@ fn headers(f: &mut Fields<'_>, key: &str) -> R<IndexMap<String, String>> {
 
 fn server_port(f: &mut Fields<'_>) -> R<(String, u16)> {
     Ok((f.req_string("server")?, f.req_u16("port")?))
+}
+
+fn parse_tsubasa(f: &mut Fields<'_>) -> R<TsubasaOpts> {
+    let (server, port) = server_port(f)?;
+    if !matches!(f.string("transport")?.as_str(), "" | "udp")
+        || !f.string("look")?.is_empty()
+        || !f.string("via")?.is_empty()
+    {
+        return quarantine("Tsubasa requires UDP without a browser look or carried sessions");
+    }
+    Ok(TsubasaOpts {
+        server,
+        port,
+        password: f.req_string("password")?,
+        obfs: f.boolean("obfs")?,
+    })
 }
 
 struct PluginOpts(Map);

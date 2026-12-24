@@ -46,6 +46,29 @@ fn check(proxy: Value, prefix: &str, want: &[(&str, &str)]) {
 }
 
 #[test]
+fn tsubasa_links_support_ipv6_and_password_escaping() {
+    check(
+        json!({"name": "exit node", "type": "tsubasa", "server": "2001:db8::1", "port": 15300,
+            "password": "p:@#?", "obfs": true}),
+        "tsubasa://",
+        &[
+            ("type", "tsubasa"),
+            ("name", "exit node"),
+            ("server", "2001:db8::1"),
+            ("password", "p:@#?"),
+            ("obfs", "true"),
+            ("udp", "false"),
+        ],
+    );
+    let wrapped = decode_link("tsubasa://p@exit.example:15300?obfs=tls&ip=10.0.0.2%2F24#exit");
+    assert_eq!(lookup(&wrapped[0], "obfs"), Some(&Value::Bool(true)));
+    let bare = decode_link("tsubasa://p:part@exit.example:15300?obfs=none#exit");
+    assert_eq!(lookup(&bare[0], "obfs"), Some(&Value::Bool(false)));
+    assert_eq!(lookup(&bare[0], "password"), Some(&json!("p:part")));
+    assert!(decode_link("tsubasa://p@exit.example:15300?transport=tcp#exit").is_empty());
+}
+
+#[test]
 fn shadowsocks_links_read_back() {
     check(
         json!({"name": "ss node", "type": "ss", "server": "a.example", "port": 8388,

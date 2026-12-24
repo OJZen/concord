@@ -127,8 +127,53 @@ fn decode_line(
         "anytls" => plain_url::anytls(line, names, out),
         "naive+https" | "naive+quic" => plain_url::naive(scheme, line, names, out),
         "mierus" => decode_mieru(line, names, out),
+        "tsubasa" => decode_tsubasa(line, names, out),
         _ => {}
     }
+}
+
+fn decode_tsubasa(line: &str, names: &mut HashMap<String, u32>, out: &mut Vec<Map>) {
+    let Some(link) = Link::parse(line) else {
+        return;
+    };
+    let Ok(port) = link.port.parse::<u16>() else {
+        return;
+    };
+    let password = match &link.password {
+        Some(suffix) => format!("{}:{suffix}", link.username()),
+        None => link.username().to_string(),
+    };
+    if password.is_empty()
+        || link.host.is_empty()
+        || port == 0
+        || !link.path.is_empty()
+        || !link.get("look").is_empty()
+        || !link.get("via").is_empty()
+        || !matches!(link.get("transport"), "" | "udp")
+    {
+        return;
+    }
+    let obfs = match link.get("obfs") {
+        "" | "none" => false,
+        "tls" => true,
+        _ => return,
+    };
+    let udp = match link.get("udp") {
+        "" => true,
+        value => match parse_go_bool(value) {
+            Some(udp) => udp,
+            None => return,
+        },
+    };
+    out.push(into_map(json!({
+        "name": unique_name(names, &link.fragment),
+        "type": "tsubasa",
+        "server": link.host,
+        "port": port,
+        "password": password,
+        "obfs": obfs,
+        "udp": udp,
+    })));
 }
 
 fn decode_hysteria(scheme: &str, line: &str, names: &mut HashMap<String, u32>, out: &mut Vec<Map>) {

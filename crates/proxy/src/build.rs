@@ -47,6 +47,7 @@ fn build_kind(def: &ProxyDef, ctx: &BuildCtx) -> Result<Arc<dyn Outbound>, Build
         ProxyKind::Tuic(opts) => crate::tuic::build(def, opts, ctx),
         ProxyKind::AnyTls(opts) => crate::anytls::build(def, opts, ctx),
         ProxyKind::WireGuard(opts) => crate::wireguard::build(def, opts, ctx),
+        ProxyKind::Tsubasa(opts) => crate::tsubasa::build(def, opts, ctx),
         ProxyKind::Masque(opts) => crate::masque::build(def, opts, ctx),
         ProxyKind::Naive(opts) => crate::naive::build(def, opts, ctx),
         ProxyKind::OpenVpn(opts) => crate::openvpn::build(def, opts, ctx),

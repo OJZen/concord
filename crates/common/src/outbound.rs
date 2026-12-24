@@ -38,6 +38,7 @@ pub enum OutboundKind {
     Hysteria,
     Hysteria2,
     WireGuard,
+    Tsubasa,
     Masque,
     OpenVpn,
     Tailscale,
@@ -73,6 +74,7 @@ impl OutboundKind {
             OutboundKind::Hysteria => "Hysteria",
             OutboundKind::Hysteria2 => "Hysteria2",
             OutboundKind::WireGuard => "WireGuard",
+            OutboundKind::Tsubasa => "Tsubasa",
             OutboundKind::Masque => "Masque",
             OutboundKind::OpenVpn => "OpenVPN",
             OutboundKind::Tailscale => "Tailscale",
@@ -114,6 +116,7 @@ impl OutboundKind {
             | OutboundKind::GostRelay
             | OutboundKind::Http
             | OutboundKind::Vmess
+            | OutboundKind::Tsubasa
             | OutboundKind::Vless
             | OutboundKind::Trojan
             | OutboundKind::Hysteria

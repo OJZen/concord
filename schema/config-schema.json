@@ -525,6 +525,7 @@
     ],
     "t1": [
       "wireguard",
+      "tsubasa",
       "masque",
       "openvpn",
       "hysteria",

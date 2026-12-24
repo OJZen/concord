@@ -6,7 +6,7 @@ use rustls_pki_types::pem::PemObject;
 
 /// Android: only the two system stores, so a user-installed CA never joins the
 /// trust set. HarmonyOS: its system store, which `rustls-native-certs` does not know.
-/// Elsewhere: the OS store through `rustls-native-certs`.
+/// Desktop: the OS store through `rustls-native-certs`.
 pub fn system_root_certs() -> Vec<CertificateDer<'static>> {
     #[cfg(target_os = "android")]
     {
@@ -36,6 +36,36 @@ pub fn system_root_certs() -> Vec<CertificateDer<'static>> {
     {
         Vec::new()
     }
+}
+
+#[cfg(target_os = "ios")]
+pub fn system_trusts_tls_server(
+    chain: &[CertificateDer<'_>],
+    hostname: &str,
+    now: rustls_pki_types::UnixTime,
+) -> bool {
+    use core_foundation::date::CFDate;
+    use security_framework::certificate::SecCertificate;
+    use security_framework::policy::SecPolicy;
+    use security_framework::secure_transport::SslProtocolSide;
+    use security_framework::trust::SecTrust;
+
+    const UNIX_TO_CF_EPOCH: f64 = 978_307_200.0;
+    let Ok(certs) = chain
+        .iter()
+        .map(|cert| SecCertificate::from_der(cert.as_ref()))
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return false;
+    };
+    let policy = SecPolicy::create_ssl(SslProtocolSide::SERVER, Some(hostname));
+    let Ok(mut trust) = SecTrust::create_with_certificates(&certs, &[policy]) else {
+        return false;
+    };
+    let date = CFDate::new(now.as_secs() as f64 - UNIX_TO_CF_EPOCH);
+    trust.set_trust_verify_date(&date).is_ok()
+        && trust.set_network_fetch_allowed(false).is_ok()
+        && trust.evaluate_with_error().is_ok()
 }
 
 pub fn certs_from_dirs(dirs: &[&Path]) -> Vec<CertificateDer<'static>> {

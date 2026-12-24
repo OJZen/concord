@@ -40,6 +40,10 @@ tikv-jemalloc-sys = { workspace = true, optional = true }
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), target_os = "windows"))'.dependencies]
 rustls-native-certs = { workspace = true }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+core-foundation = { workspace = true }
+security-framework = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Wdk_Foundation",

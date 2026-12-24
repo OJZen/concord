@@ -52,6 +52,8 @@ use async_trait::async_trait;
 use concord_common::{FlowKey, ProcessInfo, RawSocket};
 
 pub use accept::is_lost_connection;
+#[cfg(target_os = "ios")]
+pub use certs::system_trusts_tls_server;
 pub use certs::{certs_from_dirs, system_root_certs};
 pub use clock::{local_utc_offset, set_system_time};
 pub use connected_udp::{is_icmp_report, is_source_gone};

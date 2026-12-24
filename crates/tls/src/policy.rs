@@ -121,12 +121,12 @@ impl CertPolicy {
             return self.verify_pin(pin, chain, server_name, now);
         }
         if let Some(name) = &self.name_verify {
-            return self.verify_path(chain, self.trust.anchors(), name, now);
+            return self.verify_path(chain, None, name, now);
         }
         if self.skip {
             return Ok(());
         }
-        self.verify_path(chain, self.trust.anchors(), server_name, now)
+        self.verify_path(chain, None, server_name, now)
     }
 
     /// A rejected ECH offer's outer handshake: its `retry_configs` choose who later dials
@@ -137,7 +137,7 @@ impl CertPolicy {
         public_name: &ServerName<'_>,
         now: UnixTime,
     ) -> Result<(), TlsError> {
-        self.verify_path(chain, self.trust.anchors(), public_name, now)
+        self.verify_path(chain, None, public_name, now)
     }
 
     fn verify_pin(
@@ -161,13 +161,13 @@ impl CertPolicy {
             .map_err(|err| TlsError::Certificate(format!("pinned certificate: {err}")))?;
         let name = self.name_verify.as_ref().unwrap_or(server_name);
         let upto = chain.get(..index).unwrap_or(chain);
-        self.verify_path(upto, std::slice::from_ref(&anchor), name, now)
+        self.verify_path(upto, Some(std::slice::from_ref(&anchor)), name, now)
     }
 
     fn verify_path(
         &self,
         chain: &[CertificateDer<'_>],
-        anchors: &[TrustAnchor<'_>],
+        pinned_anchors: Option<&[TrustAnchor<'_>]>,
         name: &ServerName<'_>,
         now: UnixTime,
     ) -> Result<(), TlsError> {
@@ -176,16 +176,27 @@ impl CertPolicy {
             .ok_or_else(|| TlsError::Certificate("tls: no peer certificates".into()))?;
         let end_entity = EndEntityCert::try_from(leaf)
             .map_err(|err| TlsError::Certificate(format!("certificate: {err}")))?;
-        end_entity
+        let verified = end_entity
             .verify_for_usage(
                 self.algs.all,
-                anchors,
+                pinned_anchors.unwrap_or_else(|| self.trust.anchors()),
                 intermediates,
                 now,
                 KeyUsage::server_auth(),
                 None,
                 None,
             )
+            .map(|_| ());
+        #[cfg(target_os = "ios")]
+        let verified = if pinned_anchors.is_none()
+            && matches!(verified, Err(webpki::Error::UnknownIssuer))
+            && concord_platform::system_trusts_tls_server(chain, &name.to_str(), now)
+        {
+            Ok(())
+        } else {
+            verified
+        };
+        verified
             .map_err(|err| TlsError::Certificate(format!("certificate verify failed: {err}")))?;
         end_entity
             .verify_is_valid_for_subject_name(name)

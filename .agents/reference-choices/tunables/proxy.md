@@ -11,6 +11,18 @@
 | `proxy::tsubasa::link::MAX_FLOWS` | 1024 | B | Analogue for one flow per token: Tsubasa `d16460b0` `internal/stream/conn.go:122-124`, limits a stream connection to 1024 open flows. |
 | `proxy::tsubasa::link::FLOW_QUEUE` | 64 | B | Analogue: Tsubasa `d16460b0` `internal/stream/conn.go:372` bounds the handoff to the accepting task at 64 items. |
 | `proxy::tsubasa::link::MAX_STREAM_PACKET` | 2048 | B | Tsubasa `d16460b0` `relay/streams.go:168`, the reference reserves 2048 bytes per outgoing wire packet. |
+| `proxy::tsubasa::sizing::MAX_WIRE` | 1452 B | B | Tsubasa `d16460b0` defaults to a 1452-byte ceiling (`internal/calib/calib.go:103-107`). |
+| `proxy::tsubasa::sizing::ANCHOR_SIZES` | `[576, 704, 896, 1152, 1232, 1264, 1296, 1328, 1360, 1392, 1424, MAX_WIRE, ]` | B | Analogue to Tsubasa `d16460b0` coarse probes (`internal/calib/calib.go:81-86`). Retain 576, 704, 896 and 1152 bytes as lower anchors and sample every 32 bytes from the minimum IPv6 UDP payload up to the ceiling. |
+| `proxy::tsubasa::sizing::SWEEP_START` | 1232 B | A | The RFC 8200 §5 minimum link MTU of 1280 bytes leaves 1232 bytes after the 40-byte IPv6 header and 8-byte UDP header (RFC 768). |
+| `proxy::tsubasa::sizing::SWEEP_STEP` | 32 B | B | Analogue to the 32-byte span of Tsubasa `d16460b0` coarse jitter (`internal/calib/calib.go:72-77`). The sweep varies its offset within each 32-byte band across rounds. |
+| `proxy::tsubasa::sizing::PROBE_COUNT` | 3 | B | Tsubasa `d16460b0` sends three initial probes per size (`internal/calib/calib.go:87-91`). |
+| `proxy::tsubasa::sizing::ROUND_TIMEOUT` | 600 ms | B | The Tsubasa `d16460b0` round timeout (`internal/calib/calib.go:92-94`) also bounds Concord's optional calibration send. |
+| `proxy::tsubasa::sizing::CALIBRATION_INTERVAL` | 5 min | B | The Tsubasa `d16460b0` periodic calibration interval (`internal/calib/calib.go:95-97`). |
+| `proxy::tsubasa::sizing::CALIBRATION_RETRY` | 15 s | B | Tsubasa `d16460b0` starts retrying inconclusive probes after 15 s and doubles the delay up to the regular interval (`internal/calib/calib.go:68-70`). |
+| `proxy::tsubasa::sizing::CONFIRM_COUNT` | 9 | B | Analogue to Tsubasa `d16460b0` paired loss confirmation (`internal/calib/calib.go:62-67`, `internal/calib/calib.go:452-464`). With at least eight controls returned, nine missing target probes meet its one-in-a-million threshold using the smoothed loss estimate of at most 2/11. |
+| `proxy::tsubasa::sizing::CONTROL_MINIMUM` | 8 | B | For nine sent controls, eight replies are the minimum at which losing all nine target probes meets the Tsubasa `d16460b0` doubt threshold (`internal/calib/calib.go:62-67`, `internal/calib/calib.go:457-464`). A sparser control sample leaves the advertised shape in force and schedules a retry. |
+| `proxy::tsubasa::sizing::DECLARATION_RETRY` | 250 ms | O | Start with Concord's Tsubasa handshake retry (`crates/proxy/src/tsubasa/carrier.rs:18`) and increase the interval until the declaration is seen, as specified by [Tsubasa §5.2](https://github.com/AFK-in-RL/tsubasa/blob/v310.34/PROTOCOL.md#52-fields). |
+| `proxy::tsubasa::sizing::DECLARATION_MAX_RETRY` | 20 s | O | Bound the interval between standalone declarations to the Tsubasa link's keepalive period (`crates/proxy/src/tsubasa/link.rs:20`). |
 | `proxy::tsubasa::secure::REPLAY_WORDS` | 128 | B | Tsubasa `d16460b0` `crypto/crypto.go:926-934`: the 128-word ring retains at least 8128 preceding packet counters under whole-word eviction. |
 | `proxy::tsubasa::stream::DEFAULT_STREAM_WINDOW` | 8 MiB | B | Tsubasa `d16460b0` `internal/stream/conn.go:175-177`, the initial peer credit before a window update. |
 | `proxy::tsubasa::stream::DEFAULT_CONN_WINDOW` | 32 MiB | B | Tsubasa `d16460b0` `internal/stream/conn.go:175-177`, the initial aggregate peer credit before a window update. |
@@ -244,3 +256,7 @@
 | `proxy::wireguard::tunnel::IDLE_TICK` | 90 s | C | A tunnel is retired after two quiet ticks, idle at least 180 s = wireguard-go RejectAfterTime (`device/constants.go:22`): past that, reusing the tunnel needs a new handshake anyway, so retiring sooner only adds handshakes. sing-box keeps the device up (`transport/wireguard/endpoint.go:279-285`). |
 | `proxy::link::xhttp_quic::IDLE_TIMEOUT` | 300 s | B | mihomo Alpha `3c0d10a5` `transport/xhttp/client.go:27,171` ConnIdleTimeout. |
 | `proxy::link::xhttp_quic::KEEP_ALIVE` | 10 s | B | mihomo Alpha `3c0d10a5` `transport/xhttp/client.go:30,160-166` QuicgoH3KeepAlivePeriod; disabled for negative input, positive input capped at local idle/2; metacubex/quic-go `2548683b76f4` `connection.go:2432-2436` instead uses negotiated idle/2 (Quinn exposes neither a getter nor a post-connect keepalive setter). |
+
+## Tsubasa receive-path calibration
+
+Like Tsubasa v312.25's [`Calibrator.Look`](https://github.com/AFK-in-RL/tsubasa/blob/v312.25/internal/calib/calib.go), Concord can advance a scheduled probe on evidence of sustained loss. A TCP flow looks for two probe timeouts dominated by recovered payload, with at least one credit step recovered per window, or a gap that lasts two probe timeouts and still receives repairs. A full local flow queue suppresses hints for the same duration. A completed probe restores the initial cooldown after a periodic run or a change in shape. Only an advanced run that confirms the same shape doubles the cooldown.

@@ -28,6 +28,7 @@ impl Peer {
         let link = Arc::new(Link {
             capabilities: STREAMS,
             stop: tasks.child_token(),
+            reprobe: Arc::new(Notify::new()),
             outgoing: send,
             routes: Arc::clone(&routes),
         });

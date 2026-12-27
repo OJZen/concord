@@ -11,6 +11,9 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use super::codec::Reader;
 use crate::util::invalid_data;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) const PQ: u64 = 1;
 pub(super) const STREAMS: u64 = 1 << 3;
 pub(super) const STREAM_DATAGRAMS: u64 = 1 << 4;

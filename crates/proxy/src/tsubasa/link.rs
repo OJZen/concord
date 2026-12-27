@@ -4,13 +4,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concord_common::{Tasks, sync::lock};
-use tokio::sync::mpsc;
-use tokio::time::{Instant, MissedTickBehavior, interval};
+use tokio::sync::{Notify, mpsc};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::carrier::{Carrier, DATAGRAM_LIMIT};
 use super::codec::Reader;
 use super::secure::{Keys, random_id};
+use super::sizing::{Calibration, PROBE, PROBE_REQUEST, ROUND_TIMEOUT};
 
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ type Outgoing = (u32, Vec<Vec<u8>>);
 pub(super) struct Link {
     pub(super) capabilities: u64,
     stop: CancellationToken,
+    reprobe: Arc<Notify>,
     outgoing: mpsc::Sender<Outgoing>,
     routes: Routes,
 }
@@ -58,18 +60,22 @@ impl Link {
         let (outgoing, queue) = mpsc::channel(FLOW_QUEUE);
         let routes = Routes::default();
         let stop = tasks.child_token();
+        let reprobe = Arc::new(Notify::new());
+        let requested = Arc::clone(&reprobe);
+        let start = Instant::now();
         let driver = Driver {
             wire,
             keys,
             routes: Arc::clone(&routes),
             stats: Stats::default(),
-            start: Instant::now(),
+            start,
+            sizing: Calibration::new(start),
             frame: Vec::new(),
             encrypted: Vec::new(),
         };
         let shutdown = stop.clone();
         tasks.spawn_detached(async move {
-            if let Err(err) = driver.run(queue, &shutdown).await {
+            if let Err(err) = driver.run(queue, &shutdown, &requested).await {
                 tracing::debug!(%err, "Tsubasa session ended");
             }
             shutdown.cancel();
@@ -77,6 +83,7 @@ impl Link {
         Arc::new(Self {
             capabilities,
             stop,
+            reprobe,
             outgoing,
             routes,
         })
@@ -112,6 +119,10 @@ impl Link {
 }
 
 impl Flow {
+    pub(super) fn request_probe(&self) {
+        self.link.reprobe.notify_one();
+    }
+
     pub(super) async fn receive(&mut self) -> io::Result<Vec<u8>> {
         tokio::select! {
             () = self.link.stop.cancelled() => Err(closed()),
@@ -142,6 +153,7 @@ struct Stats {
     largest: u64,
     arrival: u64,
     wanted: Option<u16>,
+    queue_full_at: Option<Instant>,
 }
 
 struct Driver {
@@ -150,6 +162,7 @@ struct Driver {
     routes: Routes,
     stats: Stats,
     start: Instant,
+    sizing: Calibration,
     frame: Vec<u8>,
     encrypted: Vec<u8>,
 }
@@ -159,14 +172,30 @@ impl Driver {
         mut self,
         mut queue: mpsc::Receiver<Outgoing>,
         stop: &CancellationToken,
+        reprobe: &Notify,
     ) -> io::Result<()> {
         let mut tick = interval(KEEPALIVE);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last = Instant::now();
         let mut read = vec![0; DATAGRAM_LIMIT];
+        let sizing_timer = sleep_until(self.sizing.deadline());
+        tokio::pin!(sizing_timer);
         loop {
             tokio::select! {
                 () = stop.cancelled() => return Ok(()),
+                () = &mut sizing_timer => {
+                    self.send_sizing(stop).await?;
+                    sizing_timer.as_mut().reset(self.sizing.deadline());
+                }
+                () = reprobe.notified() => {
+                    let now = Instant::now();
+                    if self.stats.queue_full_at.is_none_or(|at| now - at >= 2 * ROUND_TIMEOUT)
+                        && self.sizing.request_probe(now)
+                    {
+                        tracing::debug!("Tsubasa advanced calibration after downlink loss");
+                        sizing_timer.as_mut().reset(self.sizing.deadline());
+                    }
+                }
                 () = async { tick.tick().await; } => {
                     if last.elapsed() >= PEER_IDLE {
                         return Err(io::Error::new(io::ErrorKind::TimedOut, "Tsubasa server stopped replying"));
@@ -175,12 +204,12 @@ impl Driver {
                     self.frame.push(0x43);
                     self.send().await?;
                 }
-                read_len = self.wire.receive(&mut read) => {
-                    let len = read_len?;
+                read_len = self.wire.receive_wire(&mut read) => {
+                    let (len, wire_len) = read_len?;
                     if let Some((counter, frame)) = read.get_mut(..len).and_then(|packet| self.keys.open(packet)) {
                         last = Instant::now();
                         let elapsed = self.start.elapsed().as_micros() as u64;
-                        if self.receive(counter, len, elapsed, frame).unwrap_or(false) {
+                        if self.receive(counter, len, wire_len, elapsed, frame).unwrap_or(false) {
                             self.frame.clear();
                             self.frame.push(0);
                             self.append_report();
@@ -207,6 +236,7 @@ impl Driver {
         &mut self,
         counter: u64,
         len: usize,
+        wire_len: usize,
         elapsed: u64,
         plaintext: &[u8],
     ) -> io::Result<bool> {
@@ -232,27 +262,36 @@ impl Driver {
             while !fields.rest().is_empty() {
                 let tag = fields.byte()?;
                 let len = usize::from(fields.byte()?);
-                let mut value = Reader::new(fields.take(len)?);
+                let value = fields.take(len)?;
                 if tag == REPORTS_WANTED && len == 6 {
-                    self.stats.wanted = Some(value.u16()?);
+                    self.stats.wanted = Some(Reader::new(value).u16()?);
                     report = true;
+                } else if tag == SEEN {
+                    self.sizing.seen(value);
                 }
             }
             body
         } else {
             contents
         };
-        if flags & 0x3f == STREAM {
-            let mut wire = Reader::new(frame);
-            let len = usize::from(wire.u16()?);
-            let token = wire.u32()?;
-            if len <= MAX_STREAM_PACKET {
-                let packet = wire.take(len)?;
-                if let Some(route) = lock(&self.routes).get(&token) {
-                    let _ = route.try_send(packet.to_vec());
+        match flags & 0x3f {
+            PROBE => self.sizing.probe(frame, wire_len)?,
+            STREAM => {
+                let mut wire = Reader::new(frame);
+                let len = usize::from(wire.u16()?);
+                let token = wire.u32()?;
+                if len <= MAX_STREAM_PACKET {
+                    let packet = wire.take(len)?;
+                    if let Some(route) = lock(&self.routes).get(&token)
+                        && let Err(mpsc::error::TrySendError::Full(_)) =
+                            route.try_send(packet.to_vec())
+                    {
+                        self.stats.queue_full_at = Some(Instant::now());
+                    }
+                    report = true;
                 }
-                report = true;
             }
+            _ => {}
         }
         Ok(report)
     }
@@ -273,11 +312,33 @@ impl Driver {
             self.frame.extend([SEEN, 3, REPORTS_WANTED]);
             self.frame.extend(version.to_be_bytes());
         }
+        self.sizing.append_declaration(&mut self.frame);
         let size = self.frame.len() - start;
         self.frame.extend((size as u16).to_be_bytes());
         if let Some(flags) = self.frame.first_mut() {
             *flags |= 0x80;
         }
+    }
+
+    async fn send_sizing(&mut self, stop: &CancellationToken) -> io::Result<()> {
+        self.sizing.write_due(Instant::now(), &mut self.frame);
+        let Some(&kind) = self.frame.first() else {
+            return Ok(());
+        };
+        self.keys.seal(&mut self.encrypted, &self.frame)?;
+        let sent = tokio::select! {
+            () = stop.cancelled() => return Ok(()),
+            sent = timeout(ROUND_TIMEOUT, self.wire.send(&self.encrypted)) => {
+                sent.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+            }
+        };
+        if let Err(err) = sent {
+            tracing::debug!(%err, "Tsubasa calibration packet was not sent");
+            if kind == PROBE_REQUEST {
+                self.sizing.retry_probe(Instant::now());
+            }
+        }
+        Ok(())
     }
 
     async fn send(&mut self) -> io::Result<()> {

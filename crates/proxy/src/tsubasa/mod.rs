@@ -5,6 +5,7 @@ mod kem;
 mod link;
 mod obfs;
 mod secure;
+mod sizing;
 mod stream;
 mod stream_wire;
 mod stripe;

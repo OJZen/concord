@@ -72,14 +72,18 @@ impl Carrier {
     }
 
     pub(super) async fn receive(&self, read: &mut [u8]) -> io::Result<usize> {
+        self.receive_wire(read).await.map(|(len, _)| len)
+    }
+
+    pub(super) async fn receive_wire(&self, read: &mut [u8]) -> io::Result<(usize, usize)> {
         loop {
             match &self.link {
                 Link::Udp(socket) => {
                     let (len, sender) = socket.recv_from(read).await?;
                     if sender == self.peer
-                        && let Some(len) = self.open_received(read, len)
+                        && let Some(decoded) = self.open_received(read, len)
                     {
-                        return Ok(len);
+                        return Ok((decoded, len));
                     }
                 }
                 Link::Session(session) => {
@@ -90,8 +94,8 @@ impl Carrier {
                             io::Error::other("Tsubasa receive buffer is too small")
                         })?;
                         dest.copy_from_slice(packet.as_slice());
-                        if let Some(len) = self.open_received(read, len) {
-                            return Ok(len);
+                        if let Some(decoded) = self.open_received(read, len) {
+                            return Ok((decoded, len));
                         }
                     }
                 }
